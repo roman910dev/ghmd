@@ -55,6 +55,94 @@ const html = await convertMarkdownToHtml('# Hello, world!')
 console.log(html)
 ```
 
+### GitHub Actions
+
+You can deploy to GitHub Pages using [GitHub Actions](https://github.com/features/actions) and [`npx`](https://docs.npmjs.com/cli/v12/commands/npx).
+
+<details>
+  <summary><strong>Example Workflow File</strong></summary>
+
+```yaml
+name: GitHub Pages with ghmd-js
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Build HTML using ghmd-js with .ghmdignore
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p public
+
+          # Set base exclusions
+          FIND_EXCLUDES=(-not -path "./node_modules/*" -not -path "./.github/*" -not -name "README.md")
+
+          # Parse .ghmdignore if it exists
+          if [ -f .ghmdignore ]; then
+            while IFS= read -r line || [ -n "$line" ]; do
+              # Skip empty lines and comments
+              [[ -z "$line" \vert{}\vert{} "$line" =~ ^# ]] && continue
+              FIND_EXCLUDES+=(-not -path "./$line*" -not -name "$line")
+            done < .ghmdignore
+          fi
+
+          # Compile Markdown files to HTML
+          find . -type f -name "*.md" "${FIND_EXCLUDES[@]}" -exec npx ghmd-js {} --embed-css \;
+
+          # Convert README.md to index.html
+          if [ -f README.md ]; then
+            npx ghmd-js README.md --embed-css
+            mv README.html public/index.html
+          fi
+
+          # Move all generated HTML files to the public directory
+          mv *.html public/ 2>/dev/null || true
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'public'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+```
+> 🔗 **View Preview:** [Check out the workflow file here](https://github.com/treeentertainment/treeentertainment.github.io/blob/main/.github/workflows/markdown_deploy.yml)
+
+</details>
+
 ## Options
 
 ### GitHub API Token
